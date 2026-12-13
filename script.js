@@ -1,150 +1,129 @@
-// Данные товаров
 const products = [
-  {
-    id: 1,
-    name: "Разделочная доска",
-    description: "Экологичная бамбуковая доска для кухни.",
-    price: 1290,
-    image: "media/doska.jpg",
-    imageWebp: "media/doska.webp"
-  },
-  {
-    id: 2,
-    name: "Чайник керамический",
-    description: "Стильный чайник на 1 литр, ручная работа.",
-    price: 2450,
-    image: "media/pot.jpg",
-    imageWebp: "media/pot.webp"
-  },
-  {
-    id: 3,
-    name: "Набор кухонных полотенец",
-    description: "100% хлопок, 4 шт. в упаковке.",
-    price: 590,
-    image: "media/towels.jpg", // можно заменить на другое изображение
-    imageWebp: "media/towels.webp"
-  },
-  {
-    id: 4,
-    name: "Набор кухонных полотенец",
-    description: "100% хлопок, 4 шт. в упаковке.",
-    price: 590,
-    image: "media/towels.jpg", // можно заменить на другое изображение
-    imageWebp: "media/towels.webp"
-  }
+  { id: 1, name: "Разделочная доска", description: "Натуральный бамбук", price: 1290, image: "doska", category: "Инвентарь" },
+  { id: 2, name: "Заварочный чайник", description: "Керамика, 1 л", price: 2450, image: "pot", category: "Посуда" },
+  { id: 3, name: "Кухонные полотенца", description: "100% хлопок, 4 шт.", price: 590, image: "towels", category: "Текстиль" }
 ];
 
-// Состояние корзины
-let cart = []; // массив объектов { product, quantity }
+const catalog = document.querySelector("#products-container");
+const favoritesBtn = document.querySelector("#favorites");
+const filters = document.querySelectorAll(".filters button");
+const cartModal = document.querySelector("#cart-modal");
+const checkoutBtn = document.querySelector("#checkout-btn");
+const notice = document.querySelector("#notice");
+const favorites = new Set();
+const cart = new Map();
+const rubles = value => value.toLocaleString("ru-RU") + " ₽";
+let timer;
 
-// DOM-элементы
-const productsContainer = document.getElementById('products-container');
-const cartItemsEl = document.getElementById('cart-items');
-const totalPriceEl = document.getElementById('total-price');
-const cartCountEl = document.getElementById('cart-count');
-const cartModal = document.getElementById('cart-modal');
-const cartBtn = document.getElementById('cart-btn');
-const closeCartBtn = document.getElementById('close-cart');
-const checkoutBtn = document.getElementById('checkout-btn');
+function notify(message) {
+  clearTimeout(timer);
+  notice.textContent = message;
+  timer = setTimeout(() => { notice.textContent = ""; }, 2200);
+}
 
-// Функция отображения каталога
 function renderCatalog() {
-  productsContainer.innerHTML = '';
-  products.forEach(product => {
-    const card = document.createElement('div');
-    card.className = 'product-card';
+  const savedOnly = favoritesBtn.getAttribute("aria-pressed") === "true";
+  const category = document.querySelector('.filters [aria-pressed="true"]')?.textContent;
+  document.querySelector("h1").textContent = savedOnly ? "Избранное" : "Всё для кухни";
+  catalog.replaceChildren();
+  for (const product of products) {
+    if (savedOnly ? !favorites.has(product.id) : category !== "Все товары" && category !== product.category) continue;
+    const card = document.createElement("article");
+    card.className = "product-card";
     card.innerHTML = `
-      <picture>
-        <source srcset="${product.imageWebp}" type="image/webp">
-        <img src="${product.image}" alt="${product.name}" loading="lazy">
-      </picture>
+      <div class="photo" data-id="${product.id}">
+        <picture>
+          <source srcset="media/${product.image}.webp" type="image/webp">
+          <img src="media/${product.image}.jpg" alt="${product.name}">
+        </picture>
+        <button class="favorite" aria-label="В избранное — ${product.name}" aria-pressed="${favorites.has(product.id)}">
+          <svg aria-hidden="true"><use href="#heart"/></svg>
+        </button>
+      </div>
       <h3>${product.name}</h3>
       <p>${product.description}</p>
-      <p class="price">${product.price.toLocaleString('ru-RU')} ₽</p>
-      <button onclick="addToCart(${product.id})">В корзину</button>
-    `;
-    productsContainer.appendChild(card);
-  });
-}
-
-// Добавление в корзину
-function addToCart(productId) {
-  const product = products.find(p => p.id === productId);
-  if (!product) return;
-
-  const existingItem = cart.find(item => item.product.id === productId);
-  if (existingItem) {
-    existingItem.quantity += 1;
-  } else {
-    cart.push({ product, quantity: 1 });
+      <div class="purchase">
+        <strong class="price">${rubles(product.price)}</strong>
+        <button class="primary add">В корзину</button>
+      </div>`;
+    card.querySelector(".favorite").onclick = event => {
+      if (favorites.has(product.id)) favorites.delete(product.id);
+      else favorites.add(product.id);
+      event.currentTarget.setAttribute("aria-pressed", favorites.has(product.id));
+      if (savedOnly) renderCatalog();
+    };
+    card.querySelector(".add").onclick = () => {
+      changeQuantity(product, 1);
+      notify("В корзине · " + product.name);
+    };
+    catalog.append(card);
   }
-  updateCartUI();
+  document.querySelector("#empty").hidden = catalog.childElementCount > 0;
 }
 
-// Обновление интерфейса корзины
-function updateCartUI() {
-  // Обновляем счётчик
-  const totalCount = cart.reduce((sum, item) => sum + item.quantity, 0);
-  cartCountEl.textContent = totalCount;
-
-  // Обновляем содержимое модального окна (если открыто)
-  renderCartItems();
-  updateTotalPrice();
-}
-
-function renderCartItems() {
-  if (!cartModal.classList.contains('hidden')) {
-    if (cart.length === 0) {
-      cartItemsEl.innerHTML = '<p>Корзина пуста</p>';
-    } else {
-      cartItemsEl.innerHTML = cart.map(item => `
-        <div class="cart-item">
-          <span>${item.product.name} × ${item.quantity}</span>
-          <span>${(item.product.price * item.quantity).toLocaleString('ru-RU')} ₽</span>
-        </div>
-      `).join('');
-    }
-  }
-}
-
-function updateTotalPrice() {
-  const total = cart.reduce((sum, item) => sum + (item.product.price * item.quantity), 0);
-  totalPriceEl.textContent = `${total.toLocaleString('ru-RU')} ₽`;
-}
-
-// Управление модальным окном
-cartBtn.addEventListener('click', () => {
-  cartModal.classList.remove('hidden');
-  renderCartItems();
-  updateTotalPrice();
-});
-
-closeCartBtn.addEventListener('click', () => {
-  cartModal.classList.add('hidden');
-});
-
-// Закрытие по клику вне окна
-window.addEventListener('click', (e) => {
-  if (e.target === cartModal) {
-    cartModal.classList.add('hidden');
-  }
-});
-
-// Оформление заказа
-checkoutBtn.addEventListener('click', () => {
-  if (cart.length === 0) {
-    alert('Ваша корзина пуста!');
-    return;
-  }
-  const total = cart.reduce((sum, item) => sum + (item.product.price * item.quantity), 0);
-  alert(`Заказ на сумму ${total.toLocaleString('ru-RU')} ₽ успешно оформлен!`);
-  cart = [];
-  updateCartUI();
-  cartModal.classList.add('hidden');
-});
-
-// Инициализация
-document.addEventListener('DOMContentLoaded', () => {
+function selectCategory(selected) {
+  filters.forEach(button => button.setAttribute("aria-pressed", button === selected));
+  favoritesBtn.setAttribute("aria-pressed", !selected);
   renderCatalog();
-  updateCartUI(); // на случай, если корзина уже есть (в реальном проекте — из localStorage)
+}
+
+filters.forEach(button => { button.onclick = () => selectCategory(button); });
+favoritesBtn.onclick = () => {
+  selectCategory(favoritesBtn.getAttribute("aria-pressed") === "true" ? filters[0] : null);
+};
+document.querySelectorAll('a[href="#catalog"]').forEach(link => {
+  link.onclick = () => selectCategory(filters[0]);
 });
+
+// Количество хранится отдельно для каждого товара. При нуле товар удаляется.
+function changeQuantity(product, delta) {
+  const quantity = (cart.get(product) || 0) + delta;
+  if (quantity > 0) cart.set(product, quantity);
+  else cart.delete(product);
+  renderCart();
+}
+
+function renderCart() {
+  const items = document.querySelector("#cart-items");
+  items.textContent = cart.size ? "" : "Корзина пуста";
+  let total = 0;
+  let count = 0;
+  for (const [product, quantity] of cart) {
+    total += product.price * quantity;
+    count += quantity;
+    const row = document.createElement("div");
+    row.className = "cart-item";
+    row.innerHTML = `
+      <div>${product.name}<br><strong>${rubles(product.price * quantity)}</strong></div>
+      <div class="quantity">
+        <button aria-label="Уменьшить — ${product.name}">−</button>
+        ${quantity}
+        <button aria-label="Увеличить — ${product.name}">+</button>
+      </div>`;
+    const [minus, plus] = row.querySelectorAll("button");
+    minus.onclick = () => changeQuantity(product, -1);
+    plus.onclick = () => changeQuantity(product, 1);
+    items.append(row);
+  }
+  document.querySelector("#cart-count").textContent = count;
+  document.querySelector("#total-price").textContent = rubles(total);
+  checkoutBtn.disabled = cart.size === 0;
+}
+
+document.querySelector("#cart-btn").onclick = () => cartModal.showModal();
+document.querySelector(".close").onclick = () => cartModal.close();
+cartModal.onclick = event => {
+  if (event.target !== cartModal) return;
+  const box = cartModal.getBoundingClientRect();
+  if (event.clientX < box.left || event.clientX > box.right ||
+      event.clientY < box.top || event.clientY > box.bottom) cartModal.close();
+};
+checkoutBtn.onclick = () => {
+  cart.clear();
+  renderCart();
+  cartModal.close();
+  notify("Учебный заказ оформлен");
+};
+
+renderCatalog();
+renderCart();
